@@ -1,0 +1,122 @@
+{
+  "content_type": "muscat:skillpack",
+  "identifier": "run.muscat.skillpacks.ransomware_ir",
+  "name": "Ransomware Incident Response Playbook",
+  "version": "1.0.0",
+  "author": "MUSCAT",
+  "summary": "Structured 5-phase DFIR playbook for ransomware triage: patient-zero entry, shadow-copy wiping, lateral spread, staging/exfiltration, and impact timeline.",
+  "description": "# Ransomware Incident Response Playbook\n\nA progressive-disclosure DFIR Skill Pack designed for rapid ransomware investigations in Muscat. Automatically pairs with the **Ransomware Triage Pack** (`run.muscat.pluginpacks.ransomware_triage`) to correlate ransom notes, high-entropy encrypted files, EVTX shadow-copy deletion commands, and pre-encryption data exfiltration.\n\n## Included Sections\n\n1. `impact-scoping` — Rapid ransom note & encrypted extension scoping.\n2. `anti-recovery` — Volume Shadow Copy deletion, backup tampering & Event Log clearing.\n3. `patient-zero` — Initial access & execution artifact pivoting.\n4. `pre-encryption-exfil` — Detecting double-extortion staging archives and outbound transfers.\n5. `timeline-reporting` — Building an evidence-anchored chronological report.\n\n## Parameterized Starters\n\nIncludes 3 editable prompt starters (`Host Triage`, `Shadow-Copy & Log Clearing Hunt`, `Double-Extortion Exfil Check`) that insert directly into the AI composer without auto-sending.\n",
+  "license": "Apache-2.0",
+  "icon": "book-open",
+  "applies_to": [
+    "ransomware",
+    "evtx",
+    "files",
+    "timeline"
+  ],
+  "triggers": [
+    "ransomware",
+    "encrypted",
+    "lockbit",
+    "vssadmin",
+    "shadow copy",
+    "ransom note",
+    "T1486",
+    "T1490"
+  ],
+  "requires": [
+    "run.muscat.pluginpacks.ransomware_triage"
+  ],
+  "overview": "# Ransomware IR Playbook Router\n\nLoad only the section matching the current investigation phase:\n- \"impact-scoping\": Map ransom notes, encrypted extensions, and first/last encryption timestamps.\n- \"anti-recovery\": Hunt shadow-copy deletion (vssadmin/wmic/wbadmin) and EVTX 1102/104 log clearing.\n- \"patient-zero\": Pivot backward from the encryption start time to initial execution and logon events.\n- \"pre-encryption-exfil\": Check archive staging, Rclone/WinSCP/Mega tools, and bulk outbound logs prior to impact.\n- \"timeline-reporting\": Assemble evidence-backed findings with verified EvidenceRefs and MITRE ATT&CK tags.",
+  "sections": [
+    {
+      "id": "impact-scoping",
+      "title": "Phase 1: Impact Scoping & Ransom Note Inventory",
+      "summary": "Locate ransom notes, identify ransomware extensions, and bound the encryption window.",
+      "body": "## Phase 1: Impact Scoping\n\n1. Check staged rows from `plugin_ransomware_triage_notes` (or propose running `run.muscat.plugins.ransom_note_scanner` if not yet run).\n2. Run `files | where entropy >= 7.5 and size > 4096 | stats count(), min(mtime_utc), max(mtime_utc) by ext` to bound the encryption window.\n3. Inspect one ransom note via `fs_read_slice` to record family name, victim ID, and `.onion` portal without visiting external links."
+    },
+    {
+      "id": "anti-recovery",
+      "title": "Phase 2: Anti-Recovery & Log Clearing",
+      "summary": "Hunt Volume Shadow Copy deletion (T1490) and Event Log clearing (T1070.001).",
+      "body": "## Phase 2: Anti-Recovery\n\n1. Query EVTX process execution for `vssadmin`, `wmic shadowcopy`, `wbadmin`, `bcdedit`, or `wevtutil`.\n2. Run `evtx | where event_id in (1102, 104) | sort ts_utc` to identify security/system log clearing timestamps.\n3. Cross-check `artifact_usnjrnl` for mass rename/delete bursts immediately following shadow-copy deletion."
+    },
+    {
+      "id": "patient-zero",
+      "title": "Phase 3: Initial Access & Execution Pivot",
+      "summary": "Trace back 2–48 hours before encryption start across EVTX logons, Prefetch, Amcache, and Services.",
+      "body": "## Phase 3: Initial Access & Execution\n\n1. Use `timeline` centered 2 hours before the earliest encrypted file mtime.\n2. Query `evtx | where event_id in (4624, 4625, 7045, 4698)` for anomalous RDP/SMB logons, newly installed services, or scheduled tasks.\n3. Correlate Prefetch (`artifact_prefetch`) and Shimcache/Amcache entries to confirm the encryptor binary path and execution count."
+    },
+    {
+      "id": "pre-encryption-exfil",
+      "title": "Phase 4: Double-Extortion Exfiltration Check",
+      "summary": "Hunt archive staging, Rclone/WinSCP/SFTP usage, and outbound transfer surges before impact.",
+      "body": "## Phase 4: Pre-Encryption Exfiltration\n\n1. Search indexed files for large recent archives (`files | where ext in (\"zip\", \"7z\", \"rar\", \"tar\", \"alz\") | sort -size | head 50`).\n2. Search execution and web/proxy logs (`log_*`) for `rclone`, `megasync`, `winscp`, `filezilla`, or anomalous large outbound byte counts prior to the encryption window.\n3. Anchor every suspected staging archive with its SHA-256 and file record ref."
+    },
+    {
+      "id": "timeline-reporting",
+      "title": "Phase 5: Evidence-Anchored Report Synthesis",
+      "summary": "Propose verified Findings with MITRE tags and exact UTC/local chronology.",
+      "body": "## Phase 5: Timeline & Findings\n\n1. Only propose findings backed by concrete file IDs, EVTX record IDs, or log line offsets.\n2. Tag MITRE ATT&CK techniques accurately (`T1486` Data Encrypted for Impact, `T1490` Inhibit System Recovery, `T1070.001` Clear Windows Event Logs, `T1560` Archive Collected Data).\n3. Clearly separate confirmed facts from hypotheses and note any missing/cleared log windows."
+    }
+  ],
+  "starters": [
+    {
+      "id": "ransom-scope-host",
+      "label": "Ransomware Host Impact Triage",
+      "category": "Ransomware IR",
+      "summary": "Scope encryption window, ransom notes, and shadow-copy wiping on a specific host.",
+      "prompt": "Perform a ransomware impact triage for host {{host}} focusing on extension {{ransom_ext}} during {{incident_window}}. Identify the encryption start/end times, any shadow-copy deletion or log clearing, and propose verified findings.",
+      "variables": [
+        {
+          "key": "host",
+          "label": "Target Host / Asset",
+          "placeholder": "srv-file-01",
+          "required": true
+        },
+        {
+          "key": "ransom_ext",
+          "label": "Suspected Encrypted Extension",
+          "placeholder": ".locked",
+          "required": false
+        },
+        {
+          "key": "incident_window",
+          "label": "Suspected Time Window",
+          "placeholder": "2026-12-27 00:00..12:00 UTC",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "ransom-anti-recovery",
+      "label": "Shadow Copy & Log Clearing Hunt",
+      "category": "Ransomware IR",
+      "summary": "Hunt vssadmin/wmic shadow-copy deletion and EVTX 1102/104 clearing.",
+      "prompt": "Hunt for all anti-recovery activity across loaded EVTX and timeline sources (vssadmin, wmic shadowcopy, wbadmin, bcdedit, and EVTX 1102/104 log clearing) for {{scope_note}}.",
+      "variables": [
+        {
+          "key": "scope_note",
+          "label": "Scope / Evidence Note",
+          "placeholder": "all hosts",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "ransom-exfil-check",
+      "label": "Double-Extortion Pre-Encryption Exfil Check",
+      "category": "Ransomware IR",
+      "summary": "Check archive staging and outbound transfer logs before encryption began.",
+      "prompt": "Investigate potential pre-encryption data staging and exfiltration prior to {{encryption_start}}. Check large archives, cloud-sync/transfer utilities, and outbound log_* telemetry.",
+      "variables": [
+        {
+          "key": "encryption_start",
+          "label": "Encryption Start Timestamp (UTC)",
+          "placeholder": "2026-12-27T08:00:00Z",
+          "required": true
+        }
+      ]
+    }
+  ]
+}
